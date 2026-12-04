@@ -325,27 +325,40 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updatePreviewAspectRatio(videoW: Int, videoH: Int, animate: Boolean = true) {
+        val isPortrait = videoH > videoW
+        val content = binding.previewStage.parent as View
+        val horizontalPadding = if (isPortrait) (16 * resources.displayMetrics.density).roundToInt() else 0
+        if (content.paddingLeft != horizontalPadding || content.paddingRight != horizontalPadding) {
+            content.setPadding(horizontalPadding, content.paddingTop, horizontalPadding, content.paddingBottom)
+            binding.previewStage.post { updatePreviewAspectRatio(videoW, videoH, animate = false) }
+            return
+        }
         val stageW = binding.previewStage.width - binding.previewStage.paddingLeft - binding.previewStage.paddingRight
         val stageH = binding.previewStage.height - binding.previewStage.paddingTop - binding.previewStage.paddingBottom
         if (stageW <= 0 || stageH <= 0 || videoW <= 0 || videoH <= 0) return
 
-        val isPortrait = videoH > videoW
         binding.ridingSceneBg.setShowScooterScene(!isPortrait)
         val density = resources.displayMetrics.density
+        binding.previewCard.radius = if (isPortrait) 22 * density else 0f
+        binding.previewCard.strokeWidth = if (isPortrait) (1.2f * density).roundToInt() else 0
+        binding.previewCard.cardElevation = if (isPortrait) 18 * density else 0f
         val videoRatio = videoW.toFloat() / videoH.toFloat()
 
         // Reserve space for the coupled action dock (54dp) + gap (12dp)
         val dockAndGap = (66 * density).roundToInt()
-        val maxCardW = if (isPortrait) stageW else (stageW * 0.96f).roundToInt()
+        val maxCardW = stageW
         val maxCardH = if (isPortrait) {
             (stageH - dockAndGap).coerceAtLeast(1)
         } else {
-            ((stageH - dockAndGap) * 0.58f).roundToInt().coerceAtLeast(1)
+            (stageH - dockAndGap).coerceAtLeast(1)
         }
 
         val targetW: Int
         val targetH: Int
-        if (maxCardW.toFloat() / maxCardH.toFloat() > videoRatio) {
+        if (!isPortrait) {
+            targetW = stageW
+            targetH = (stageW / videoRatio).roundToInt().coerceAtLeast(1)
+        } else if (maxCardW.toFloat() / maxCardH.toFloat() > videoRatio) {
             targetH = maxCardH
             targetW = (maxCardH * videoRatio).roundToInt().coerceAtLeast(1)
         } else {
@@ -378,7 +391,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val dur = if (animate) 220L else 0L
-        val groupShiftY = if (isPortrait) 0f else -stageH * 0.09f
+        val groupShiftY = 0f
         binding.previewCardWrapper.animate().translationY(groupShiftY).setDuration(dur).start()
         binding.viewFloatingShadow.translationY = 14 * density
         binding.layoutActionDock.animate().translationY(groupShiftY).setDuration(dur).start()
