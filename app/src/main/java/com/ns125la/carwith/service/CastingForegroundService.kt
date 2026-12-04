@@ -121,8 +121,8 @@ class CastingForegroundService : Service() {
         private set
 
     // Base landscape size negotiated with dashboard (defaults to 800x480)
-    private var baseLandscapeWidth: Int = 800
-    private var baseLandscapeHeight: Int = 480
+    private var baseLandscapeWidth: Int = 1024
+    private var baseLandscapeHeight: Int = 512
     private var currentFps: Int = 30
     private var currentBitRate: Int = 3_000_000
 
@@ -1014,8 +1014,8 @@ class CastingForegroundService : Service() {
             delay(CastLinkRecovery.CONTROL_LOST_GRACE_MS)
             if (!userRequestedCast || autoReconnecting) return@launch
             if (castState != CastState.READY && castState != CastState.STREAMING) return@launch
-            emitLog("仪表控制通道已断开，准备自动重连")
-            onCastLinkLost()
+            emitLog("SCF150: 控制通道断开，保留监听等待 SET 回连")
+            updateState(CastState.READY)
         }
     }
 

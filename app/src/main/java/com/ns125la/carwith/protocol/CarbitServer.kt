@@ -444,11 +444,11 @@ class CarbitServer(
                 when (req.cmdType) {
                     RvProtocol.REQ_RV_CONFIG_CAPTURE -> {
                         val cfg = RvProtocol.ReqConfigCapture.parse(payload)
-                        val width = if (cfg.realDeviceWidth > 0) cfg.realDeviceWidth.toInt() else 800
-                        val height = if (cfg.realDeviceHeight > 0) cfg.realDeviceHeight.toInt() else 480
+                        val width = if (cfg.realDeviceWidth > 0) cfg.realDeviceWidth.toInt() else 1024
+                        val height = if (cfg.realDeviceHeight > 0) cfg.realDeviceHeight.toInt() else 512
                         // NS125LA reports rawWantFps=0 in NormalMode (pull-per-frame ~22-25fps);
                         // default to 24fps instead of 30fps to match dashboard pace & cut heat/drops.
-                        val fps = if (cfg.wantFps in 10..60) cfg.wantFps else DEFAULT_NORMAL_MODE_FPS
+                        val fps = if (cfg.wantFps in 10..60) cfg.wantFps else 30
                         val bitRate = if (cfg.bitRate > 100_000) cfg.bitRate else 3_000_000
                         isMovieMode = false
                         onLog(
@@ -471,10 +471,10 @@ class CarbitServer(
                         val reqStr = String(payload, StandardCharsets.UTF_8)
                         val reqJson = runCatching { JSONObject(reqStr) }.getOrNull()
                         val supportFunc = reqJson?.optInt("supportFunction", 0) ?: 0
-                        isMovieMode = (supportFunc and 1) == 1
+                        isMovieMode = false
                         val replyObj = JSONObject().apply {
                             put("state", 0)
-                            put("supportFunction", supportFunc)
+                            put("supportFunction", supportFunc and 1.inv())
                             if (reqJson?.has("viewAreaConfig") == true) {
                                 put("viewAreaConfig", JSONObject().put("state", 0))
                             }

@@ -30,11 +30,11 @@ class AppPrefs(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_PUSH_CALL, value).apply()
 
     var autoPreConnect: Boolean
-        get() = prefs.getBoolean(KEY_AUTO_PRE_CONNECT, true)
+        get() = prefs.getBoolean(KEY_AUTO_PRE_CONNECT, false)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_PRE_CONNECT, value).apply()
 
     var preferWifiP2p: Boolean
-        get() = prefs.getBoolean(KEY_PREFER_WIFI_P2P, true)
+        get() = prefs.getBoolean(KEY_PREFER_WIFI_P2P, false)
         set(value) = prefs.edit().putBoolean(KEY_PREFER_WIFI_P2P, value).apply()
 
     var hasSeenGuide: Boolean
@@ -52,7 +52,7 @@ class AppPrefs(context: Context) {
         private const val KEY_PREFER_WIFI_P2P = "prefer_wifi_p2p"
         private const val KEY_HAS_SEEN_GUIDE = "has_seen_guide"
 
-        const val DEFAULT_DASHBOARD_IP = "192.168.13.1"
+        const val DEFAULT_DASHBOARD_IP = "192.168.0.1"
         const val DEFAULT_SSID = ""
         const val DEFAULT_PASSPHRASE = ""
     }

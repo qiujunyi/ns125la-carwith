@@ -33,11 +33,11 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.ns125la.carwith"
+        applicationId = "com.ns125la.carwith.scf150"
         minSdk = 26
         targetSdk = 34
         versionCode = 16
-        versionName = "0.3.11"
+        versionName = "0.3.11-scf150-test1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
