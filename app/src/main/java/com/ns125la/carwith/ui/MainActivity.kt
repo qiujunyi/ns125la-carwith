@@ -331,45 +331,32 @@ class MainActivity : AppCompatActivity() {
 
     private fun updatePreviewAspectRatio(videoW: Int, videoH: Int, animate: Boolean = true) {
         val isPortrait = videoH > videoW
-        val full = !isPortrait && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val content = binding.previewStage.parent as View
-        val horizontalPadding = if (isPortrait) (16 * resources.displayMetrics.density).roundToInt() else 0
-        if (content.paddingLeft != horizontalPadding || content.paddingRight != horizontalPadding) {
-            content.setPadding(horizontalPadding, content.paddingTop, horizontalPadding, content.paddingBottom)
-            binding.previewStage.post { updatePreviewAspectRatio(videoW, videoH, animate = false) }
-            return
-        }
         val stageW = binding.previewStage.width - binding.previewStage.paddingLeft - binding.previewStage.paddingRight
         val stageH = binding.previewStage.height - binding.previewStage.paddingTop - binding.previewStage.paddingBottom
         if (stageW <= 0 || stageH <= 0 || videoW <= 0 || videoH <= 0) return
 
         binding.ridingSceneBg.setShowScooterScene(!isPortrait)
         val density = resources.displayMetrics.density
-        binding.previewCard.radius = if (isPortrait) 22 * density else 0f
-        binding.previewCard.strokeWidth = if (isPortrait) (1.2f * density).roundToInt() else 0
-        binding.previewCard.cardElevation = if (isPortrait) 18 * density else 0f
+        binding.previewCard.radius = 22 * density
+        binding.previewCard.strokeWidth = (1.2f * density).roundToInt()
+        binding.previewCard.cardElevation = 18 * density
         val videoRatio = videoW.toFloat() / videoH.toFloat()
 
-        // Reserve space for the coupled action dock (54dp) + gap (12dp)
-        val dockAndGap = (66 * density).roundToInt()
+        // Fit the original frame inside the available stage without stretching or cropping.
+        val dock = binding.layoutActionDock
+        val dockMargins = dock.layoutParams as? android.view.ViewGroup.MarginLayoutParams
+        val dockHeight = dock.height.takeIf { it > 0 } ?: (54 * density).roundToInt()
+        val dockGap = dockMargins?.let { it.topMargin + it.bottomMargin } ?: (10 * density).roundToInt()
         val maxCardW = stageW
-        val maxCardH = if (isPortrait) {
-            (stageH - dockAndGap).coerceAtLeast(1)
-        } else {
-            (stageH - dockAndGap).coerceAtLeast(1)
-        }
-
+        val maxCardH = (stageH - dockHeight - dockGap - (4 * density).roundToInt()).coerceAtLeast(1)
         val targetW: Int
         val targetH: Int
-        if (!isPortrait) {
-            targetW = stageW
-            targetH = if (full) (stageH - dockAndGap).coerceAtLeast(1) else (stageW / videoRatio).roundToInt().coerceAtLeast(1)
-        } else if (maxCardW.toFloat() / maxCardH.toFloat() > videoRatio) {
+        if (maxCardW.toFloat() / maxCardH.toFloat() > videoRatio) {
             targetH = maxCardH
-            targetW = (maxCardH * videoRatio).roundToInt().coerceAtLeast(1)
+            targetW = (maxCardH * videoRatio).roundToInt().coerceIn(1, maxCardW)
         } else {
             targetW = maxCardW
-            targetH = (maxCardW / videoRatio).roundToInt().coerceAtLeast(1)
+            targetH = (maxCardW / videoRatio).roundToInt().coerceIn(1, maxCardH)
         }
 
         val lp = binding.previewCard.layoutParams as? FrameLayout.LayoutParams
@@ -562,14 +549,12 @@ class MainActivity : AppCompatActivity() {
             else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (requestedOrientation != orientation) requestedOrientation = orientation
         val content = binding.previewStage.parent as android.widget.LinearLayout
-        content.getChildAt(0).visibility = if (isPortrait) View.VISIBLE else View.GONE
-        binding.ridingSceneBg.visibility = if (isPortrait) View.VISIBLE else View.GONE
+        content.getChildAt(0).visibility = View.VISIBLE
+        binding.ridingSceneBg.visibility = View.VISIBLE
         val dp = resources.displayMetrics.density
-        val h = if (isPortrait) (16 * dp).roundToInt() else 0
-        content.setPadding(h, if (isPortrait) (10 * dp).roundToInt() else 0,
-            h, if (isPortrait) (12 * dp).roundToInt() else 0)
-        binding.previewStage.setPadding(0, if (isPortrait) (4 * dp).roundToInt() else 0,
-            0, if (isPortrait) (4 * dp).roundToInt() else 0)
+        val h = (16 * dp).roundToInt()
+        content.setPadding(h, (10 * dp).roundToInt(), h, (12 * dp).roundToInt())
+        binding.previewStage.setPadding(0, (4 * dp).roundToInt(), 0, (4 * dp).roundToInt())
         WindowCompat.setDecorFitsSystemWindows(window, isPortrait)
         content.fitsSystemWindows = isPortrait
         val controller = WindowInsetsControllerCompat(window, binding.root)

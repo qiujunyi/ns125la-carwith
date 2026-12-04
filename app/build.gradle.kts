@@ -36,8 +36,8 @@ android {
         applicationId = "com.ns125la.carwith.scf150"
         minSdk = 26
         targetSdk = 34
-        versionCode = 17
-        versionName = "0.3.11-scf150-test2"
+        versionCode = 18
+        versionName = "0.3.11-scf150-test3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
