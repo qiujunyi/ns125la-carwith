@@ -12,6 +12,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
@@ -326,6 +331,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updatePreviewAspectRatio(videoW: Int, videoH: Int, animate: Boolean = true) {
         val isPortrait = videoH > videoW
+        val full = !isPortrait && resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val content = binding.previewStage.parent as View
         val horizontalPadding = if (isPortrait) (16 * resources.displayMetrics.density).roundToInt() else 0
         if (content.paddingLeft != horizontalPadding || content.paddingRight != horizontalPadding) {
@@ -357,7 +363,7 @@ class MainActivity : AppCompatActivity() {
         val targetH: Int
         if (!isPortrait) {
             targetW = stageW
-            targetH = (stageW / videoRatio).roundToInt().coerceAtLeast(1)
+            targetH = if (full) (stageH - dockAndGap).coerceAtLeast(1) else (stageW / videoRatio).roundToInt().coerceAtLeast(1)
         } else if (maxCardW.toFloat() / maxCardH.toFloat() > videoRatio) {
             targetH = maxCardH
             targetW = (maxCardH * videoRatio).roundToInt().coerceAtLeast(1)
@@ -551,7 +557,45 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderOrientation(isPortrait: Boolean) {
-        binding.btnToggleOrientation.text = if (isPortrait) "横屏" else "竖屏"
+        binding.btnToggleOrientation.text = if (isPortrait) "横屏" else "退出全屏"
+        val orientation = if (isPortrait) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (requestedOrientation != orientation) requestedOrientation = orientation
+        val content = binding.previewStage.parent as android.widget.LinearLayout
+        content.getChildAt(0).visibility = if (isPortrait) View.VISIBLE else View.GONE
+        binding.ridingSceneBg.visibility = if (isPortrait) View.VISIBLE else View.GONE
+        val dp = resources.displayMetrics.density
+        val h = if (isPortrait) (16 * dp).roundToInt() else 0
+        content.setPadding(h, if (isPortrait) (10 * dp).roundToInt() else 0,
+            h, if (isPortrait) (12 * dp).roundToInt() else 0)
+        binding.previewStage.setPadding(0, if (isPortrait) (4 * dp).roundToInt() else 0,
+            0, if (isPortrait) (4 * dp).roundToInt() else 0)
+        WindowCompat.setDecorFitsSystemWindows(window, isPortrait)
+        content.fitsSystemWindows = isPortrait
+        val controller = WindowInsetsControllerCompat(window, binding.root)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (isPortrait) controller.show(WindowInsetsCompat.Type.systemBars())
+        else controller.hide(WindowInsetsCompat.Type.systemBars())
+        binding.previewStage.requestLayout()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        val svc = castService ?: return
+        renderOrientation(svc.isPortraitMode)
+        binding.previewStage.post {
+            updatePreviewAspectRatio(svc.currentWidth, svc.currentHeight, animate = false)
+        }
+    }
+
+    @Deprecated("Deprecated in Android")
+    override fun onBackPressed() {
+        val svc = castService
+        if (svc != null && !svc.isPortraitMode) {
+            svc.setOrientation(true)
+        } else {
+            super.onBackPressed()
+        }
     }
 
     private fun updatePlaceholderVisibility() {
