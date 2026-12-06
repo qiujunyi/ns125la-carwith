@@ -135,7 +135,7 @@ class CarbitServer(
             rvDataServer = openReusableServerSocket(localP2pAddr, RvProtocol.PORT_RV_DATA)
         } catch (e: BindException) {
             stop()
-            val msg = "端口 $bindingPort 已被占用（通常是新大洲本田原厂 App 在后台运行），请先强行停止原厂 App"
+            val msg = if (e.message.orEmpty().contains("EADDRNOTAVAIL")) "车机网络地址尚未就绪: $bindingPort" else "监听端口 $bindingPort 失败: ${e.message}"
             onLog("BindException on port $bindingPort: ${e.message}")
             onBindConflict(bindingPort, msg)
             return false
@@ -160,10 +160,21 @@ class CarbitServer(
     }
 
     private fun openReusableServerSocket(bindAddr: InetAddress, port: Int): ServerSocket {
-        return ServerSocket().apply {
-            reuseAddress = true
-            bind(InetSocketAddress(bindAddr, port), 4)
+        // Android may publish DHCP link properties before the address is bindable.
+        repeat(6) { attempt ->
+            val socket = ServerSocket()
+            try {
+                socket.reuseAddress = true
+                socket.bind(InetSocketAddress(bindAddr, port), 4)
+                return socket
+            } catch (e: Exception) {
+                runCatching { socket.close() }
+                if (e !is BindException || !e.message.orEmpty().contains("EADDRNOTAVAIL") || attempt == 5) throw e
+                onLog("SCF150: 本机地址尚未就绪，重试绑定 $port (${attempt + 1}/5)")
+                SystemClock.sleep(100)
+            }
         }
+        error("Unable to bind $port")
     }
 
     fun stop() {
