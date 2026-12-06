@@ -66,10 +66,12 @@ class CastingForegroundService : Service() {
     private var surfaceScaler: GlSurfaceScaler? = null
     private var previewSurface: Surface? = null
     private var phonePortraitPreview = true
-    val previewCropFraction: Float get() = surfaceScaler?.previewCropFraction ?: 1f
+    val previewCropFraction: Float
+        get() = if (phonePortraitPreview && currentWidth > currentHeight)
+            (currentHeight * 0.52f / currentWidth).coerceIn(0.2f, 1f) else 1f
     fun setPhonePortraitPreview(portrait: Boolean) {
         phonePortraitPreview = portrait
-        surfaceScaler?.portraitPreview = portrait
+        surfaceScaler?.setPreviewCrop(previewCropFraction)
     }
     private var encoder: H264SurfaceEncoder? = null
     private var server: CarbitServer? = null
@@ -304,7 +306,7 @@ class CastingForegroundService : Service() {
     }
 
     fun startBleAutoPreConnect() {
-        if (userRequestedCast || preConnecting || !appPrefs.autoPreConnect || !appPrefs.hasVehicleConfig) {
+        if (!appPrefs.autoPreConnect || !appPrefs.hasVehicleConfig) {
             bleManager.stopScanning()
             return
         }
@@ -354,34 +356,6 @@ class CastingForegroundService : Service() {
             return
         }
 
-        // SCF150 uses a regular Wi-Fi AP, not a Wi-Fi Direct group.
-        if (ssid.isNotBlank() && !ssid.startsWith("DIRECT-", ignoreCase = true) &&
-            appPrefs.passphrase.isNotBlank()) {
-            acquireWakeLock()
-            p2pManager.connectToDirectAp(
-                ssid = ssid,
-                passphrase = appPrefs.passphrase,
-                onConnected = { network, localAddr, gwIp ->
-                    serviceScope.launch {
-                        if (!preConnecting) return@launch
-                        preConnecting = false
-                        val active = userRequestedCast
-                        emitLog("SCF150: 已提前连接车机热点，建立投屏协议")
-                        startServerAndEncoder(localAddr, resolveTargetDashboardIp(dashboardIp, localAddr, gwIp),
-                            network, isPreConnect = !active)
-                    }
-                },
-                onFailed = { reason ->
-                    serviceScope.launch {
-                        if (!preConnecting) return@launch
-                        preConnecting = false
-                        if (userRequestedCast) failCastingWithNotice("车机热点连接失败，可手动重试")
-                        else { releaseWakeLock(); emitLog("SCF150 热点预连未成功: $reason") }
-                    }
-                }
-            )
-            return
-        }
         if (!appPrefs.preferWifiP2p || !p2pManager.hasP2pPermission()) {
             preConnecting = false
             emitLog("预连：未启用原生 P2P 或缺少附近 Wi-Fi 权限，等待手动点击投屏")
@@ -428,13 +402,6 @@ class CastingForegroundService : Service() {
         cancelAutoReconnect()
         userRequestedCast = true
         bleManager.stopScanning()
-        if (preConnecting && ssid.isNotBlank() && !ssid.startsWith("DIRECT-", ignoreCase = true)) {
-            setOrientation(false)
-            acquireWakeLock()
-            updateState(CastState.CONNECTING)
-            emitLog("SCF150: 接续正在进行的热点预连，避免重新连接")
-            return
-        }
         preConnecting = false
 
         // Fast path: already pre-connected (either READY or streaming the standby cover)
@@ -745,10 +712,7 @@ class CastingForegroundService : Service() {
 
         val scaler = surfaceScaler ?: GlSurfaceScaler(width, height).also {
             surfaceScaler = it
-            it.portraitPreview = phonePortraitPreview
-            it.onPreviewCropChanged = { serviceScope.launch {
-                displaySizeListener?.invoke(currentWidth, currentHeight, isPortraitMode)
-            } }
+            it.setPreviewCrop(previewCropFraction)
             it.setPreviewSurface(previewSurface)
             it.encoderBackpressureCheck = {
                 val s = server
@@ -756,6 +720,7 @@ class CastingForegroundService : Service() {
             }
         }
         scaler.updateInputSize(width, height)
+        scaler.setPreviewCrop(previewCropFraction)
         scaler.setTargetEncoderFps(fps)
         val scalerInputSurface = scaler.inputSurface ?: return
 
@@ -819,13 +784,12 @@ class CastingForegroundService : Service() {
 
     fun injectMotionEvent(event: android.view.MotionEvent, viewWidth: Float, viewHeight: Float): Boolean {
         val fraction = previewCropFraction
-        if (fraction >= 0.99f) return displayManager.injectMotionEvent(event, viewWidth, viewHeight, currentWidth, currentHeight)
+        if (fraction >= 0.999f) return displayManager.injectMotionEvent(event, viewWidth, viewHeight, currentWidth, currentHeight)
         val mapped = android.view.MotionEvent.obtain(event)
-        val matrix = android.graphics.Matrix().apply {
+        mapped.transform(android.graphics.Matrix().apply {
             setScale(fraction, 1f)
             postTranslate(viewWidth * (1f - fraction) / 2f, 0f)
-        }
-        mapped.transform(matrix)
+        })
         return try { displayManager.injectMotionEvent(mapped, viewWidth, viewHeight, currentWidth, currentHeight) }
         finally { mapped.recycle() }
     }
@@ -985,10 +949,7 @@ class CastingForegroundService : Service() {
         val encH = minOf(baseLandscapeWidth, baseLandscapeHeight)
         val scaler = surfaceScaler ?: GlSurfaceScaler(currentWidth, currentHeight).also {
             surfaceScaler = it
-            it.portraitPreview = phonePortraitPreview
-            it.onPreviewCropChanged = { serviceScope.launch {
-                displaySizeListener?.invoke(currentWidth, currentHeight, isPortraitMode)
-            } }
+            it.setPreviewCrop(previewCropFraction)
             it.setPreviewSurface(previewSurface)
             it.encoderBackpressureCheck = {
                 val s = server
@@ -1363,7 +1324,7 @@ class CastingForegroundService : Service() {
         private const val CHANNEL_ID = "ns125la_cast"
         private const val NOTIFICATION_ID = 1001
         private const val MAX_LOG_LINES = 500
-        private const val ENCODER_BACKPRESSURE_THRESHOLD = 2
+        private const val ENCODER_BACKPRESSURE_THRESHOLD = 3
         private const val NWG150_BOTTOM_INSET_RATIO = 0.16f
         private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
         private const val VIRTUAL_DISPLAY_KEEPALIVE_MS = 15_000L
