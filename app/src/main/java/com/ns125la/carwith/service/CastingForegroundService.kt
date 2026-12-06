@@ -65,6 +65,12 @@ class CastingForegroundService : Service() {
     private lateinit var appPrefs: AppPrefs
     private var surfaceScaler: GlSurfaceScaler? = null
     private var previewSurface: Surface? = null
+    private var phonePortraitPreview = true
+    val previewCropFraction: Float get() = surfaceScaler?.previewCropFraction ?: 1f
+    fun setPhonePortraitPreview(portrait: Boolean) {
+        phonePortraitPreview = portrait
+        surfaceScaler?.portraitPreview = portrait
+    }
     private var encoder: H264SurfaceEncoder? = null
     private var server: CarbitServer? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -704,6 +710,10 @@ class CastingForegroundService : Service() {
 
         val scaler = surfaceScaler ?: GlSurfaceScaler(width, height).also {
             surfaceScaler = it
+            it.portraitPreview = phonePortraitPreview
+            it.onPreviewCropChanged = { serviceScope.launch {
+                displaySizeListener?.invoke(currentWidth, currentHeight, isPortraitMode)
+            } }
             it.setPreviewSurface(previewSurface)
             it.encoderBackpressureCheck = {
                 val s = server
@@ -773,7 +783,16 @@ class CastingForegroundService : Service() {
     }
 
     fun injectMotionEvent(event: android.view.MotionEvent, viewWidth: Float, viewHeight: Float): Boolean {
-        return displayManager.injectMotionEvent(event, viewWidth, viewHeight, currentWidth, currentHeight)
+        val fraction = previewCropFraction
+        if (fraction >= 0.99f) return displayManager.injectMotionEvent(event, viewWidth, viewHeight, currentWidth, currentHeight)
+        val mapped = android.view.MotionEvent.obtain(event)
+        val matrix = android.graphics.Matrix().apply {
+            setScale(fraction, 1f)
+            postTranslate(viewWidth * (1f - fraction) / 2f, 0f)
+        }
+        mapped.transform(matrix)
+        return try { displayManager.injectMotionEvent(mapped, viewWidth, viewHeight, currentWidth, currentHeight) }
+        finally { mapped.recycle() }
     }
 
     fun injectTap(x: Float, y: Float) {
@@ -931,6 +950,10 @@ class CastingForegroundService : Service() {
         val encH = minOf(baseLandscapeWidth, baseLandscapeHeight)
         val scaler = surfaceScaler ?: GlSurfaceScaler(currentWidth, currentHeight).also {
             surfaceScaler = it
+            it.portraitPreview = phonePortraitPreview
+            it.onPreviewCropChanged = { serviceScope.launch {
+                displaySizeListener?.invoke(currentWidth, currentHeight, isPortraitMode)
+            } }
             it.setPreviewSurface(previewSurface)
             it.encoderBackpressureCheck = {
                 val s = server
