@@ -304,7 +304,7 @@ class CastingForegroundService : Service() {
     }
 
     fun startBleAutoPreConnect() {
-        if (!appPrefs.autoPreConnect || !appPrefs.hasVehicleConfig) {
+        if (userRequestedCast || preConnecting || !appPrefs.autoPreConnect || !appPrefs.hasVehicleConfig) {
             bleManager.stopScanning()
             return
         }
@@ -354,6 +354,34 @@ class CastingForegroundService : Service() {
             return
         }
 
+        // SCF150 uses a regular Wi-Fi AP, not a Wi-Fi Direct group.
+        if (ssid.isNotBlank() && !ssid.startsWith("DIRECT-", ignoreCase = true) &&
+            appPrefs.passphrase.isNotBlank()) {
+            acquireWakeLock()
+            p2pManager.connectToDirectAp(
+                ssid = ssid,
+                passphrase = appPrefs.passphrase,
+                onConnected = { network, localAddr, gwIp ->
+                    serviceScope.launch {
+                        if (!preConnecting) return@launch
+                        preConnecting = false
+                        val active = userRequestedCast
+                        emitLog("SCF150: 已提前连接车机热点，建立投屏协议")
+                        startServerAndEncoder(localAddr, resolveTargetDashboardIp(dashboardIp, localAddr, gwIp),
+                            network, isPreConnect = !active)
+                    }
+                },
+                onFailed = { reason ->
+                    serviceScope.launch {
+                        if (!preConnecting) return@launch
+                        preConnecting = false
+                        if (userRequestedCast) failCastingWithNotice("车机热点连接失败，可手动重试")
+                        else { releaseWakeLock(); emitLog("SCF150 热点预连未成功: $reason") }
+                    }
+                }
+            )
+            return
+        }
         if (!appPrefs.preferWifiP2p || !p2pManager.hasP2pPermission()) {
             preConnecting = false
             emitLog("预连：未启用原生 P2P 或缺少附近 Wi-Fi 权限，等待手动点击投屏")
@@ -400,6 +428,13 @@ class CastingForegroundService : Service() {
         cancelAutoReconnect()
         userRequestedCast = true
         bleManager.stopScanning()
+        if (preConnecting && ssid.isNotBlank() && !ssid.startsWith("DIRECT-", ignoreCase = true)) {
+            setOrientation(false)
+            acquireWakeLock()
+            updateState(CastState.CONNECTING)
+            emitLog("SCF150: 接续正在进行的热点预连，避免重新连接")
+            return
+        }
         preConnecting = false
 
         // Fast path: already pre-connected (either READY or streaming the standby cover)
@@ -1328,7 +1363,7 @@ class CastingForegroundService : Service() {
         private const val CHANNEL_ID = "ns125la_cast"
         private const val NOTIFICATION_ID = 1001
         private const val MAX_LOG_LINES = 500
-        private const val ENCODER_BACKPRESSURE_THRESHOLD = 3
+        private const val ENCODER_BACKPRESSURE_THRESHOLD = 2
         private const val NWG150_BOTTOM_INSET_RATIO = 0.16f
         private const val WAKE_LOCK_TIMEOUT_MS = 6L * 60L * 60L * 1000L
         private const val VIRTUAL_DISPLAY_KEEPALIVE_MS = 15_000L
