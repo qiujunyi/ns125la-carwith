@@ -134,6 +134,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             val svc = castService ?: return
+            svc.setPhonePortraitPreview(phonePortrait)
             svc.setPreviewSurface(previewSurface)
             renderCastState(svc.castState)
             renderOrientation(phonePortrait)
@@ -314,7 +315,8 @@ class MainActivity : AppCompatActivity() {
             }
 
             // Fallback to shell tap/swipe when direct binder injection is unavailable
-            val tx = ((event.x / vw) * svc.currentWidth).coerceIn(0f, svc.currentWidth.toFloat())
+            val fraction = svc.previewCropFraction
+            val tx = (((event.x / vw) * fraction + (1f - fraction) / 2f) * svc.currentWidth).coerceIn(0f, svc.currentWidth.toFloat())
             val ty = ((event.y / vh) * svc.currentHeight).coerceIn(0f, svc.currentHeight.toFloat())
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -334,7 +336,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updatePreviewAspectRatio(videoW: Int, videoH: Int, animate: Boolean = true) {
-        val isPortrait = videoH > videoW
+        val previewW = if (phonePortrait) (videoW * (castService?.previewCropFraction ?: 1f)).roundToInt().coerceAtLeast(1) else videoW
+        val isPortrait = videoH > previewW
         val stageW = binding.previewStage.width - binding.previewStage.paddingLeft - binding.previewStage.paddingRight
         val stageH = binding.previewStage.height - binding.previewStage.paddingTop - binding.previewStage.paddingBottom
         if (stageW <= 0 || stageH <= 0 || videoW <= 0 || videoH <= 0) return
@@ -344,7 +347,7 @@ class MainActivity : AppCompatActivity() {
         binding.previewCard.radius = (if (landscapeLayout) 14 else 22) * density
         binding.previewCard.strokeWidth = (1.2f * density).roundToInt()
         binding.previewCard.cardElevation = 18 * density
-        val videoRatio = videoW.toFloat() / videoH.toFloat()
+        val videoRatio = previewW.toFloat() / videoH.toFloat()
 
         // Fit the original frame inside the available stage without stretching or cropping.
         val dock = binding.layoutActionDock
@@ -600,6 +603,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setPhoneOrientation(portrait: Boolean) {
         phonePortrait = portrait
+        castService?.setPhonePortraitPreview(portrait)
         renderOrientation(portrait)
         val svc = castService
         if (svc != null && !svc.isUserCasting) svc.setOrientation(portrait)
