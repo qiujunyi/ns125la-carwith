@@ -1039,7 +1039,6 @@ class CastingForegroundService : Service() {
         controlLostJob?.cancel()
         emitLog("投屏链路已断开，开始自动重连")
         detachServer()
-        p2pManager.disconnectDirectAp()
         updateState(CastState.CONNECTING)
 
         val dashboardIp = appPrefs.dashboardIp
@@ -1111,6 +1110,7 @@ class CastingForegroundService : Service() {
         }
         if (!linked || !userRequestedCast) {
             detachServer()
+            p2pManager.disconnectDirectAp()
             p2pManager.dropP2pGroup()
             return false
         }
@@ -1118,6 +1118,7 @@ class CastingForegroundService : Service() {
             return true
         }
         detachServer()
+        p2pManager.disconnectDirectAp()
         p2pManager.dropP2pGroup()
         return false
     }
