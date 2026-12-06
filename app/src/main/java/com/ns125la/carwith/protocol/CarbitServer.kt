@@ -45,6 +45,7 @@ class CarbitServer(
     )
 
     private val frameQueue = LinkedBlockingQueue<EncodedFrame>(MAX_QUEUE_FRAMES)
+    private val activeControlSockets = mutableSetOf<Socket>()
     private val activeDataSockets = mutableSetOf<Socket>()
     private val pxcWriteLock = Any()
 
@@ -189,6 +190,10 @@ class CarbitServer(
             activePxcOutput = null
         }
         isDashboardNotifyEnabled = false
+        synchronized(activeControlSockets) {
+            activeControlSockets.forEach { runCatching { it.close() } }
+            activeControlSockets.clear()
+        }
         synchronized(activeDataSockets) {
             activeDataSockets.forEach { runCatching { it.close() } }
             activeDataSockets.clear()
@@ -306,7 +311,9 @@ class CarbitServer(
         onPeerConnected()
         val output = sock.getOutputStream()
         try {
+            synchronized(activeControlSockets) { activeControlSockets.add(sock) }
             trackControlClient(alive = true)
+            sock.keepAlive = true
             sock.tcpNoDelay = true
             val input = sock.getInputStream()
             var isFirstPacket = true
@@ -412,6 +419,7 @@ class CarbitServer(
         } catch (e: Exception) {
             onLog("PXC client closed: ${e.message}")
         } finally {
+            synchronized(activeControlSockets) { activeControlSockets.remove(sock) }
             trackControlClient(alive = false)
             synchronized(pxcWriteLock) {
                 if (activePxcOutput === output) activePxcOutput = null
@@ -511,6 +519,7 @@ class CarbitServer(
         } catch (e: Exception) {
             onLog("RV Ctrl closed: ${e.message}")
         } finally {
+            synchronized(activeControlSockets) { activeControlSockets.remove(sock) }
             trackControlClient(alive = false)
             runCatching { sock.close() }
         }
@@ -533,7 +542,8 @@ class CarbitServer(
         onLog("RV Data connected: ${sock.inetAddress.hostAddress} (movieMode=$movieMode)")
         try {
             sock.tcpNoDelay = true
-            sock.soTimeout = 9000
+            sock.keepAlive = true
+            sock.soTimeout = 30000
             if (movieMode) {
                 runRvDataMovieMode(sock)
             } else {
