@@ -42,6 +42,8 @@ class P2pConnectionManager(
     private val manager: WifiP2pManager? =
         context.getSystemService(Context.WIFI_P2P_SERVICE) as? WifiP2pManager
     private var channel: WifiP2pManager.Channel? = null
+    @Volatile private var directApNetwork: Network? = null
+    @Volatile private var directApSsid: String? = null
     private var activeCallback: ConnectivityManager.NetworkCallback? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -323,6 +325,19 @@ class P2pConnectionManager(
             return
         }
 
+        val existingNetwork = directApNetwork
+        val existingProperties = existingNetwork?.let { cm.getLinkProperties(it) }
+        val existingAddress = existingProperties?.linkAddresses?.map { it.address }
+            ?.firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
+        if (directApSsid == ssid && existingNetwork != null && existingAddress != null &&
+            isLocalAddressUp(existingAddress.hostAddress ?: "")) {
+            val gateway = existingProperties?.routes.orEmpty().mapNotNull { it.gateway }
+                .firstOrNull { it is Inet4Address && !it.isAnyLocalAddress }?.hostAddress
+                ?: inferGatewayFromLocal(existingAddress) ?: "192.168.13.1"
+            onLog("复用现有车机热点，跳过重新连接")
+            onConnected(existingNetwork, existingAddress, gateway)
+            return
+        }
         disconnectDirectAp()
         onLog("正在直连车机热点: $ssid ...")
 
@@ -354,11 +369,13 @@ class P2pConnectionManager(
             }
 
             override fun onLost(network: Network) {
+                if (activeCallback !== this) return
+                directApNetwork = null
                 onLog("车机热点连接已断开 (onLost)")
             }
 
             private fun deliverIfReady(network: Network, lp: LinkProperties?) {
-                if (delivered || lp == null) return
+                if (activeCallback !== this || delivered || lp == null) return
                 val localV4 = lp.linkAddresses
                     .map { it.address }
                     .firstOrNull { it is Inet4Address && !it.isLoopbackAddress }
@@ -379,6 +396,8 @@ class P2pConnectionManager(
                     ?: inferGatewayFromLocal(localV4)
                     ?: "192.168.13.1"
                 delivered = true
+                directApNetwork = network
+                directApSsid = ssid
                 onLog("车机热点已连接: local=${localV4.hostAddress}, gw=$gw")
                 onConnected(network, localV4, gw)
             }
@@ -391,6 +410,8 @@ class P2pConnectionManager(
         cancelWifiP2pAttempt()
         val cb = activeCallback ?: return
         activeCallback = null
+        directApNetwork = null
+        directApSsid = null
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         runCatching { cm?.unregisterNetworkCallback(cb) }
     }
