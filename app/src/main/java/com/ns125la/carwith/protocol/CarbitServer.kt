@@ -44,6 +44,8 @@ class CarbitServer(
         val isKeyFrame: Boolean
     )
 
+    @Volatile private var configuredAtMs = 0L
+    private val firstFrameSent = AtomicBoolean(false)
     private val frameQueue = LinkedBlockingQueue<EncodedFrame>(MAX_QUEUE_FRAMES)
     private val activeControlSockets = mutableSetOf<Socket>()
     private val activeDataSockets = mutableSetOf<Socket>()
@@ -474,6 +476,7 @@ class CarbitServer(
                             "RV ConfigCapture: ${width}x${height} @${fps}fps " +
                                 "(rawWantFps=${cfg.wantFps}, br=$bitRate, extProto=${cfg.supportExtendProtocol})"
                         )
+                        configuredAtMs = SystemClock.elapsedRealtime()
                         onNegotiatedSize(width, height, fps, bitRate)
 
                         val rly = RvProtocol.RlyConfigCapture(
@@ -504,7 +507,8 @@ class CarbitServer(
                         output.flush()
                     }
                     RvProtocol.REQ_RV_DATA_START -> {
-                        onLog("RV DataStart received -> streaming active (movieMode=$isMovieMode)")
+                        onLog("RV DataStart received -> streaming active (movieMode=$isMovieMode, configWaitMs=${if (configuredAtMs > 0L) SystemClock.elapsedRealtime() - configuredAtMs else -1L})")
+                        firstFrameSent.set(false)
                         overflowDropCount.set(0)
                         frameQueue.clear()
                         awaitingKeyFrame = true
@@ -514,6 +518,7 @@ class CarbitServer(
                         output.write(RvProtocol.buildCtrlPacket(RvProtocol.RLY_RV_DATA_START, req.cmdToken))
                         output.flush()
                     }
+                    else -> onLog("RV Ctrl unhandled request 0x%04X (len=%d)".format(req.cmdType.toInt() and 0xffff, payload.size))
                 }
             }
         } catch (e: Exception) {
@@ -590,6 +595,9 @@ class CarbitServer(
                     output.write(RvProtocol.INT_ZERO)
                 }
                 output.flush()
+                if (frame != null && firstFrameSent.compareAndSet(false, true)) {
+                    onLog("SCF150: 首个视频帧已发送 (bytes=${frame.data.size}, key=${frame.isKeyFrame})")
+                }
             }
         }
     }
