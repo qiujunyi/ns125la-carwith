@@ -91,6 +91,7 @@ class CastingForegroundService : Service() {
     /** User tapped cast and has not tapped stop. Pre-connect alone does not set this. */
     @Volatile
     private var userRequestedCast = false
+    val isUserCasting: Boolean get() = userRequestedCast
 
     @Volatile
     private var autoReconnecting = false
@@ -530,6 +531,10 @@ class CastingForegroundService : Service() {
             scope = serviceScope,
             onNegotiatedSize = { width, height, fps, bitRate ->
                 serviceScope.launch {
+                    if (server !== builtServer) return@launch
+                    val unchanged = baseLandscapeWidth == maxOf(width, height) &&
+                        baseLandscapeHeight == minOf(width, height) && currentFps == fps && currentBitRate == bitRate
+                    if (unchanged && encoder != null && displayManager.displayId > 0) return@launch
                     baseLandscapeWidth = maxOf(width, height)
                     baseLandscapeHeight = minOf(width, height)
                     currentFps = fps
@@ -629,6 +634,7 @@ class CastingForegroundService : Service() {
     }
 
     fun setOrientation(portrait: Boolean) {
+        if (portrait && userRequestedCast) return
         if (isPortraitMode == portrait && displayManager.displayId > 0) return
         isPortraitMode = portrait
         val (targetW, targetH) = computeTargetSize(baseLandscapeWidth, baseLandscapeHeight, isPortraitMode)
