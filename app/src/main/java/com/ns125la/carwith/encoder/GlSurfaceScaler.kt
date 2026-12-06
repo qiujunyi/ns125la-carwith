@@ -51,6 +51,20 @@ class GlSurfaceScaler(initialWidth: Int, initialHeight: Int) {
     private var uTexMatrixLoc = -1
     private val stMatrix = FloatArray(16)
     private var hasFrame = false
+    @Volatile var portraitPreview = true
+    @Volatile var previewCropFraction = 1f
+        private set
+    var onPreviewCropChanged: ((Float) -> Unit)? = null
+    private var inputWidth = initialWidth
+    private var inputHeight = initialHeight
+    private var lastPreviewProbe = 0L
+    private var probeHits = 0
+    private var probeMisses = 0
+    private fun setPreviewCrop(value: Float) {
+        if (kotlin.math.abs(previewCropFraction - value) < 0.01f) return
+        previewCropFraction = value
+        onPreviewCropChanged?.invoke(value)
+    }
 
     // 2D overlay shader & texture for heads-up notification banners (WeChat / incoming call)
     private var overlayProgram = 0
@@ -151,6 +165,11 @@ class GlSurfaceScaler(initialWidth: Int, initialHeight: Int) {
     fun updateInputSize(width: Int, height: Int) {
         if (released.get()) return
         runSyncOnGlThread {
+            inputWidth = width
+            inputHeight = height
+            probeHits = 0
+            probeMisses = 0
+            setPreviewCrop(1f)
             surfaceTexture?.setDefaultBufferSize(width, height)
         }
     }
@@ -575,7 +594,17 @@ class GlSurfaceScaler(initialWidth: Int, initialHeight: Int) {
         }
 
         // OpenGL origin is bottom-left: y = bottomInset shifts content upward above the black band.
-        GLES20.glViewport(0, bottomInset, w, contentH)
+        val isPreview = target === previewEglSurface
+        val canCrop = isPreview && portraitPreview && inputWidth > inputHeight
+        val now = android.os.SystemClock.elapsedRealtime()
+        val probe = canCrop && now - lastPreviewProbe >= 1000L
+        if (isPreview && !canCrop) setPreviewCrop(1f)
+        fun previewViewport() {
+            val expanded = (w / previewCropFraction).toInt().coerceAtLeast(w)
+            GLES20.glViewport((w - expanded) / 2, 0, expanded, h)
+        }
+        if (canCrop && !probe) previewViewport()
+        else GLES20.glViewport(0, bottomInset, w, contentH)
         GLES20.glUseProgram(program)
 
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -589,6 +618,37 @@ class GlSurfaceScaler(initialWidth: Int, initialHeight: Int) {
         GLES20.glVertexAttribPointer(aTexCoordLoc, 2, GLES20.GL_FLOAT, false, 0, texCoordBuffer)
 
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        if (probe) {
+            lastPreviewProbe = now
+            // Detect the portrait compatibility bars from the full, unscaled frame.
+            // Probe before swapping, so the temporary full-frame draw is never visible.
+            val row = ByteBuffer.allocateDirect(w * 4)
+            var darkSides = true
+            var litCenter = false
+            for (y in intArrayOf(h / 4, h / 2, h * 3 / 4)) {
+                row.clear()
+                GLES20.glReadPixels(0, y.coerceIn(0, h - 1), w, 1, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, row)
+                fun dark(x: Float): Boolean {
+                    val i = ((w - 1) * x).toInt() * 4
+                    return (0..2).all { (row.get(i + it).toInt() and 255) < 12 }
+                }
+                darkSides = darkSides && listOf(0.10f, 0.25f, 0.35f, 0.65f, 0.75f, 0.90f).all { dark(it) }
+                litCenter = litCenter || !dark(0.5f) || !dark(0.45f) || !dark(0.55f)
+            }
+            if (darkSides && litCenter) {
+                probeHits++
+                probeMisses = 0
+                if (probeHits >= 2) setPreviewCrop((inputHeight * 0.5f / inputWidth).coerceIn(0.2f, 0.6f))
+            } else {
+                probeHits = 0
+                probeMisses++
+                if (probeMisses >= 2) setPreviewCrop(1f)
+            }
+            if (previewCropFraction < 1f) {
+                previewViewport()
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            }
+        }
 
         GLES20.glDisableVertexAttribArray(aPositionLoc)
         GLES20.glDisableVertexAttribArray(aTexCoordLoc)
