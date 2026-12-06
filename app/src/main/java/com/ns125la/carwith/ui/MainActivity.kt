@@ -603,10 +603,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun setPhoneOrientation(portrait: Boolean) {
         phonePortrait = portrait
-        castService?.setPhonePortraitPreview(portrait)
-        renderOrientation(portrait)
         val svc = castService
-        if (svc != null && !svc.isUserCasting) svc.setOrientation(portrait)
+        svc?.setPhonePortraitPreview(portrait)
+        renderOrientation(portrait)
+        if (svc != null && !svc.isUserCasting && svc.castState == CastingForegroundService.CastState.IDLE) svc.setOrientation(portrait)
+        binding.previewStage.post {
+            if (svc != null) updatePreviewAspectRatio(svc.currentWidth, svc.currentHeight, animate = false)
+        }
     }
 
     private fun renderOrientation(isPortrait: Boolean) {
