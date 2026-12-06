@@ -54,8 +54,11 @@ class GlSurfaceScaler(initialWidth: Int, initialHeight: Int) {
     // Preview-only crop; encoder always samples the full virtual display.
     @Volatile private var previewCrop = 1f
     private val croppedTexCoords = createFloatBuffer(FloatArray(8))
+    private var cachedCrop = -1f
     fun setPreviewCrop(fraction: Float) {
-        previewCrop = fraction.coerceIn(0.2f, 1f)
+        val next = fraction.coerceIn(0.2f, 1f)
+        if (kotlin.math.abs(previewCrop - next) < 0.0001f) return
+        previewCrop = next
         glHandler.post {
             if (!released.get() && hasFrame && previewEglSurface != EGL14.EGL_NO_SURFACE) {
                 drawToSurface(previewEglSurface, -1L)
@@ -600,11 +603,14 @@ class GlSurfaceScaler(initialWidth: Int, initialHeight: Int) {
         GLES20.glEnableVertexAttribArray(aTexCoordLoc)
         val crop = if (target === previewEglSurface) previewCrop else 1f
         val coords = if (crop < 0.999f) {
-            val l = (1f - crop) / 2f
-            val r = 1f - l
-            croppedTexCoords.clear()
-            croppedTexCoords.put(floatArrayOf(l, 0f, r, 0f, l, 1f, r, 1f))
-            croppedTexCoords.position(0)
+            if (cachedCrop != crop) {
+                val l = (1f - crop) / 2f
+                val r = 1f - l
+                croppedTexCoords.clear()
+                croppedTexCoords.put(floatArrayOf(l, 0f, r, 0f, l, 1f, r, 1f))
+                croppedTexCoords.position(0)
+                cachedCrop = crop
+            }
             croppedTexCoords
         } else texCoordBuffer
         GLES20.glVertexAttribPointer(aTexCoordLoc, 2, GLES20.GL_FLOAT, false, 0, coords)
