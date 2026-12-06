@@ -397,7 +397,7 @@ class CastingForegroundService : Service() {
 
         // Fast path: already pre-connected (either READY or streaming the standby cover)
         // -> clear standby bitmap, switch to landscape Amap & push IDR immediately!
-        if (server != null &&
+        if (server != null && peerSeen.get() &&
             (castState == CastState.READY || (castState == CastState.STREAMING && isStandbyCasting))
         ) {
             val wasStandby = isStandbyCasting
@@ -583,12 +583,15 @@ class CastingForegroundService : Service() {
             },
             onBindConflict = { port, msg ->
                 serviceScope.launch {
+                    if (server != null && server !== builtServer) return@launch
+                    if (userRequestedCast && msg.contains("地址尚未就绪")) {
+                        onCastLinkLost()
+                        return@launch
+                    }
                     userRequestedCast = false
                     cancelAutoReconnect()
-                    if (server === builtServer) {
-                        server = null
-                        boundHost = null
-                    }
+                    server = null
+                    boundHost = null
                     p2pManager.disconnectDirectAp()
                     releaseWakeLock()
                     updateState(CastState.ERROR)
@@ -597,8 +600,8 @@ class CastingForegroundService : Service() {
                 }
             },
             onControlPlaneChanged = { up ->
-                if (server === builtServer) {
-                    handleControlPlaneChanged(up)
+                serviceScope.launch {
+                    if (server === builtServer) handleControlPlaneChanged(up)
                 }
             },
             onLog = ::emitLog
@@ -1003,10 +1006,12 @@ class CastingForegroundService : Service() {
 
     private fun handleControlPlaneChanged(up: Boolean) {
         if (up) {
+            peerSeen.set(true)
             controlLostJob?.cancel()
             controlLostJob = null
             return
         }
+        peerSeen.set(false)
         if (!userRequestedCast || autoReconnecting) return
         if (castState != CastState.READY && castState != CastState.STREAMING) return
         controlLostJob?.cancel()
@@ -1014,8 +1019,8 @@ class CastingForegroundService : Service() {
             delay(CastLinkRecovery.CONTROL_LOST_GRACE_MS)
             if (!userRequestedCast || autoReconnecting) return@launch
             if (castState != CastState.READY && castState != CastState.STREAMING) return@launch
-            emitLog("SCF150: 控制通道断开，保留监听等待 SET 回连")
-            updateState(CastState.READY)
+            emitLog("SCF150: 控制通道未在宽限期内恢复，启动自动重连")
+            onCastLinkLost()
         }
     }
 
