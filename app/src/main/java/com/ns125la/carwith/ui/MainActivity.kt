@@ -30,6 +30,9 @@ import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.google.android.material.button.MaterialButton
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -54,6 +57,10 @@ class MainActivity : AppCompatActivity() {
     private var castService: CastingForegroundService? = null
     private var previewSurface: Surface? = null
     private var breathingAnimator: AnimatorSet? = null
+
+    private var landscapeLayout = false
+    private var originalDockBackground: android.graphics.drawable.Drawable? = null
+    private var originalOrientationTint: ColorStateList? = null
 
     private var downX = 0f
     private var downY = 0f
@@ -337,18 +344,18 @@ class MainActivity : AppCompatActivity() {
 
         binding.ridingSceneBg.setShowScooterScene(!isPortrait)
         val density = resources.displayMetrics.density
-        binding.previewCard.radius = 22 * density
+        binding.previewCard.radius = (if (landscapeLayout) 14 else 22) * density
         binding.previewCard.strokeWidth = (1.2f * density).roundToInt()
         binding.previewCard.cardElevation = 18 * density
         val videoRatio = videoW.toFloat() / videoH.toFloat()
 
         // Fit the original frame inside the available stage without stretching or cropping.
         val dock = binding.layoutActionDock
-        val dockMargins = dock.layoutParams as? android.view.ViewGroup.MarginLayoutParams
-        val dockHeight = dock.height.takeIf { it > 0 } ?: (54 * density).roundToInt()
-        val dockGap = dockMargins?.let { it.topMargin + it.bottomMargin } ?: (10 * density).roundToInt()
-        val maxCardW = stageW
-        val maxCardH = (stageH - dockHeight - dockGap - (4 * density).roundToInt()).coerceAtLeast(1)
+        val dockHeight = (54 * density).roundToInt()
+        val dockGap = (10 * density).roundToInt()
+        val sideWidth = (76 * density).roundToInt()
+        val maxCardW = (stageW - if (landscapeLayout) sideWidth + dockGap else 0).coerceAtLeast(1)
+        val maxCardH = (stageH - if (landscapeLayout) 0 else dockHeight + dockGap + (4 * density).roundToInt()).coerceAtLeast(1)
         val targetW: Int
         val targetH: Int
         if (maxCardW.toFloat() / maxCardH.toFloat() > videoRatio) {
@@ -391,8 +398,11 @@ class MainActivity : AppCompatActivity() {
 
         // Match bottom action dock width to previewCard width for clean visual alignment
         val dockLp = binding.layoutActionDock.layoutParams
-        if (dockLp.width != targetW) {
-            dockLp.width = targetW
+        val newDockW = if (landscapeLayout) sideWidth else targetW
+        val newDockH = if (landscapeLayout) targetH else dockHeight
+        if (dockLp.width != newDockW || dockLp.height != newDockH) {
+            dockLp.width = newDockW
+            dockLp.height = newDockH
             binding.layoutActionDock.layoutParams = dockLp
         }
     }
@@ -543,17 +553,67 @@ class MainActivity : AppCompatActivity() {
         builder.show()
     }
 
+    private fun applyLandscapeLayout(landscape: Boolean) {
+        if (landscapeLayout == landscape) return
+        landscapeLayout = landscape
+        val stage = binding.previewStage
+        val dock = binding.layoutActionDock
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).roundToInt()
+        stage.orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        stage.gravity = Gravity.CENTER
+        dock.orientation = if (landscape) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        dock.gravity = Gravity.CENTER
+        if (landscape) {
+            originalDockBackground = dock.background
+            originalOrientationTint = binding.btnToggleOrientation.backgroundTintList
+        }
+        dock.background = if (landscape) null else originalDockBackground
+        dock.elevation = if (landscape) 0f else dp(6).toFloat()
+        dock.setPadding(dp(if (landscape) 0 else 5), dp(if (landscape) 0 else 5),
+            dp(if (landscape) 0 else 5), dp(if (landscape) 0 else 5))
+        dock.layoutParams = LinearLayout.LayoutParams(if (landscape) dp(76) else -1, dp(54)).apply {
+            gravity = Gravity.CENTER
+            topMargin = if (landscape) 0 else dp(10)
+            marginStart = if (landscape) dp(10) else 0
+        }
+        val buttons = listOf(binding.btnToggleCast, binding.btnToggleOrientation)
+        buttons.forEachIndexed { index, button ->
+            button.layoutParams = LinearLayout.LayoutParams(
+                if (landscape) -1 else 0, if (landscape) 0 else -1,
+                if (landscape || index == 1) 1f else 1.65f
+            ).apply {
+                if (index == 1) {
+                    if (landscape) topMargin = dp(8) else marginStart = dp(4)
+                }
+            }
+            button.iconGravity = if (landscape) MaterialButton.ICON_GRAVITY_TEXT_TOP else MaterialButton.ICON_GRAVITY_TEXT_START
+            button.iconSize = dp(if (landscape) 24 else 16)
+            button.iconPadding = dp(6)
+            button.setPadding(dp(if (landscape) 2 else if (index == 0) 12 else 8), 0,
+                dp(if (landscape) 2 else if (index == 0) 12 else 8), 0)
+            button.textSize = if (landscape) 12f else 14f
+            button.elevation = if (landscape) dp(4).toFloat() else 0f
+        }
+        binding.btnToggleOrientation.backgroundTintList = if (landscape)
+            ColorStateList.valueOf(ContextCompat.getColor(this, R.color.white)) else originalOrientationTint
+        (binding.layoutPreviewPlaceholder.getChildAt(2) as TextView).text = if (landscape)
+            "点击右侧「开始投屏」即可连接仪表开始导航" else getString(R.string.preview_placeholder_desc)
+    }
+
     private fun renderOrientation(isPortrait: Boolean) {
         binding.btnToggleOrientation.text = if (isPortrait) "横屏" else "退出全屏"
         val orientation = if (isPortrait) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         if (requestedOrientation != orientation) requestedOrientation = orientation
         val content = binding.previewStage.parent as android.widget.LinearLayout
-        content.getChildAt(0).visibility = View.VISIBLE
+        content.getChildAt(0).visibility = if (isPortrait) View.VISIBLE else View.GONE
+        applyLandscapeLayout(!isPortrait)
         binding.ridingSceneBg.visibility = View.VISIBLE
         val dp = resources.displayMetrics.density
-        val h = (16 * dp).roundToInt()
-        content.setPadding(h, (10 * dp).roundToInt(), h, (12 * dp).roundToInt())
+        val h = ((if (isPortrait) 16 else 8) * dp).roundToInt()
+        val v = ((if (isPortrait) 10 else 4) * dp).roundToInt()
+        content.setPadding(h, v, h, if (isPortrait) (12 * dp).roundToInt() else v)
         binding.previewStage.setPadding(0, (4 * dp).roundToInt(), 0, (4 * dp).roundToInt())
         WindowCompat.setDecorFitsSystemWindows(window, isPortrait)
         content.fitsSystemWindows = isPortrait
