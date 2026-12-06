@@ -231,7 +231,6 @@ class DashboardBleManager(
             }
             if (upper.startsWith("LA-BLE") ||
                 upper.startsWith("CARBIT-") ||
-                upper.startsWith("CFMOTO-") ||
                 upper.startsWith("DIRECT-LA-") ||
                 upper.contains("SDH-") ||
                 upper.contains("NS125") ||
