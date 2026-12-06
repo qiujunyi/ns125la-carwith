@@ -692,7 +692,9 @@ class CastingForegroundService : Service() {
     ) {
         currentWidth = width
         currentHeight = height
-        val effectiveDpi = UNIFIED_DPI
+        // Use a tablet-sized logical configuration on the landscape virtual display.
+        // This helps Android 16 avoid portrait compatibility letterboxing.
+        val effectiveDpi = if (width > height) minOf(UNIFIED_DPI, (height * 160 / 620).coerceAtLeast(120)) else UNIFIED_DPI
 
         val scaler = surfaceScaler ?: GlSurfaceScaler(width, height).also {
             surfaceScaler = it
