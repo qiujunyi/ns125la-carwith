@@ -106,6 +106,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private var phonePortrait = true
+
     private val serviceConn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val binder = service as CastingForegroundService.LocalBinder
@@ -123,9 +125,9 @@ class MainActivity : AppCompatActivity() {
                         showPortConflictDialog(port, msg)
                     }
                 }
-                displaySizeListener = { w, h, portrait ->
+                displaySizeListener = { w, h, _ ->
                     runOnUiThread {
-                        renderOrientation(portrait)
+                        renderOrientation(phonePortrait)
                         updatePreviewAspectRatio(w, h)
                         updatePlaceholderVisibility()
                     }
@@ -134,7 +136,7 @@ class MainActivity : AppCompatActivity() {
             val svc = castService ?: return
             svc.setPreviewSurface(previewSurface)
             renderCastState(svc.castState)
-            renderOrientation(svc.isPortraitMode)
+            renderOrientation(phonePortrait)
             updatePreviewAspectRatio(svc.currentWidth, svc.currentHeight, animate = false)
             updatePlaceholderVisibility()
             svc.appendExternalLog("主界面已连接前台投屏服务")
@@ -158,6 +160,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        phonePortrait = savedInstanceState?.getBoolean("phonePortrait", true) ?: true
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
         binding.tvHeaderTitle.visibility = if (resources.getBoolean(R.bool.show_header_title)) {
@@ -270,13 +273,7 @@ class MainActivity : AppCompatActivity() {
 
         binding.btnToggleOrientation.setOnClickListener {
             val svc = castService ?: return@setOnClickListener
-            val isPortrait = svc.toggleOrientation()
-            val tip = if (isPortrait) {
-                "已切竖屏操作（仪表暂停更新防花屏）"
-            } else {
-                "已切回横屏并恢复仪表投屏"
-            }
-            Toast.makeText(this, tip, Toast.LENGTH_SHORT).show()
+            setPhoneOrientation(!phonePortrait)
         }
     }
 
@@ -601,6 +598,13 @@ class MainActivity : AppCompatActivity() {
             "点击右侧「开始投屏」即可连接仪表开始导航" else getString(R.string.preview_placeholder_desc)
     }
 
+    private fun setPhoneOrientation(portrait: Boolean) {
+        phonePortrait = portrait
+        renderOrientation(portrait)
+        val svc = castService
+        if (svc != null && !svc.isUserCasting) svc.setOrientation(portrait)
+    }
+
     private fun renderOrientation(isPortrait: Boolean) {
         binding.btnToggleOrientation.text = if (isPortrait) "横屏" else "退出全屏"
         val orientation = if (isPortrait) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -624,10 +628,15 @@ class MainActivity : AppCompatActivity() {
         binding.previewStage.requestLayout()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("phonePortrait", phonePortrait)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val svc = castService ?: return
-        renderOrientation(svc.isPortraitMode)
+        renderOrientation(phonePortrait)
         binding.previewStage.post {
             updatePreviewAspectRatio(svc.currentWidth, svc.currentHeight, animate = false)
         }
@@ -635,9 +644,8 @@ class MainActivity : AppCompatActivity() {
 
     @Deprecated("Deprecated in Android")
     override fun onBackPressed() {
-        val svc = castService
-        if (svc != null && !svc.isPortraitMode) {
-            svc.setOrientation(true)
+        if (!phonePortrait) {
+            setPhoneOrientation(true)
         } else {
             super.onBackPressed()
         }
