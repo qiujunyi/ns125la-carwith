@@ -17,8 +17,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
       - run: chmod +x gradlew
       - run: ./gradlew testDebugUnitTest assembleDebug
-      - run: cp app/build/outputs/apk/debug/app-debug.apk Moto-Hi-SCF150-test9.apk
+      - run: cp app/build/outputs/apk/debug/app-debug.apk Moto-Hi-SCF150-test10.apk
       - uses: actions/upload-artifact@v6
         with:
-          name: Moto-Hi-SCF150-test9
-          path: Moto-Hi-SCF150-test9.apk
+          name: Moto-Hi-SCF150-test10
+          path: Moto-Hi-SCF150-test10.apk
