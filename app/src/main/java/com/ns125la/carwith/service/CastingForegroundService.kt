@@ -1024,7 +1024,7 @@ class CastingForegroundService : Service() {
         autoReconnecting = true
         linkMissStreak = 0
         controlLostJob?.cancel()
-        emitLog("投屏链路已断开，挂断电话后会自动重连")
+        emitLog("投屏链路已断开，开始自动重连")
         detachServer()
         p2pManager.disconnectDirectAp()
         updateState(CastState.CONNECTING)
@@ -1061,7 +1061,7 @@ class CastingForegroundService : Service() {
                     releaseWakeLock()
                     updateState(CastState.ERROR)
                     emitLog("自动重连超时，请再点一次投屏")
-                    errorListener?.invoke("通话后自动重连未成功，请再点一次投屏")
+                    errorListener?.invoke("自动重连未成功，请再点一次投屏")
                 }
             }
         }
@@ -1082,8 +1082,14 @@ class CastingForegroundService : Service() {
                 startServerAndEncoder(existing, targetIp, p2pManager.findWifiOrP2pNetwork(), isPreConnect = false)
                 server != null
             }
+            ssid.isNotBlank() && passphrase.isNotBlank() &&
+                !ssid.startsWith("DIRECT-", ignoreCase = true) -> {
+                connectApAndServe(dashboardIp, ssid, passphrase)
+            }
             appPrefs.preferWifiP2p && p2pManager.hasP2pPermission() -> {
-                connectP2pAndServe(dashboardIp, ssid)
+                connectP2pAndServe(dashboardIp, ssid) ||
+                    (userRequestedCast && ssid.isNotBlank() && passphrase.isNotBlank() &&
+                        connectApAndServe(dashboardIp, ssid, passphrase))
             }
             ssid.isNotBlank() && passphrase.isNotBlank() -> {
                 connectApAndServe(dashboardIp, ssid, passphrase)
@@ -1110,7 +1116,7 @@ class CastingForegroundService : Service() {
                 ssidHint = ssid,
                 timeoutMs = CastLinkRecovery.P2P_ATTEMPT_TIMEOUT_MS,
                 onConnected = { network, localAddr, gwIp ->
-                    if (!userRequestedCast) {
+                    if (!userRequestedCast || !cont.isActive) {
                         if (cont.isActive) cont.resume(false)
                         return@connectViaWifiP2p
                     }
@@ -1133,7 +1139,7 @@ class CastingForegroundService : Service() {
                 ssid = ssid,
                 passphrase = passphrase,
                 onConnected = { network, localAddr, gwIp ->
-                    if (!userRequestedCast) {
+                    if (!userRequestedCast || !cont.isActive) {
                         if (cont.isActive) cont.resume(false)
                         return@connectToDirectAp
                     }
